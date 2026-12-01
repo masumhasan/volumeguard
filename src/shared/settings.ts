@@ -25,6 +25,8 @@ export interface Settings extends TuningValues {
   readonly theme: ThemeMode;
   /** Per-site switch keyed by hostname. A missing key means "follow the master switch". */
   readonly sites: Readonly<Record<string, boolean>>;
+  /** Hosts where the user turned on compatibility mode; it restarts there when the popup opens. */
+  readonly captureSites: Readonly<Record<string, boolean>>;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -33,6 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   preset: 'normal',
   theme: 'system',
   sites: {},
+  captureSites: {},
   ...PRESET_VALUES.normal,
 };
 
@@ -77,6 +80,7 @@ export function parseSettings(raw: unknown): Settings {
     preset: oneOf(raw['preset'], PRESETS, d.preset),
     theme: oneOf(raw['theme'], THEMES, d.theme),
     sites: parseSites(raw['sites']),
+    captureSites: parseSites(raw['captureSites']),
     targetPercent: numberIn(
       raw['targetPercent'],
       TARGET_PERCENT_MIN,
@@ -98,12 +102,20 @@ export function withoutSite(
   return Object.fromEntries(Object.entries(sites).filter(([host]) => host !== hostname));
 }
 
-/** Whether correction should run on `hostname` right now. */
+/**
+ * Whether the content script should correct media on `hostname` right now. On compatibility-mode
+ * sites it stands down, because the tab capture already levels the whole tab.
+ */
 export function isActiveOnHost(
   settings: Settings,
   hostname: string,
   pausedUntil: number,
   now: number,
 ): boolean {
-  return settings.enabled && settings.sites[hostname] !== false && now >= pausedUntil;
+  return (
+    settings.enabled &&
+    settings.sites[hostname] !== false &&
+    settings.captureSites[hostname] !== true &&
+    now >= pausedUntil
+  );
 }

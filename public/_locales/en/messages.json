@@ -8,6 +8,9 @@
   "commandToggle": {
     "message": "Turn Volume Guard on or off"
   },
+  "commandToggleCompat": {
+    "message": "Turn compatibility mode on or off for the current tab (Netflix, Prime Video and other streaming sites)"
+  },
   "toggleMaster": {
     "message": "Turn Volume Guard on or off"
   },
@@ -257,10 +260,10 @@
     "message": "Compatibility mode"
   },
   "compatHint": {
-    "message": "Levels the whole tab's audio so protected videos work too. May add a tiny delay to the sound."
+    "message": "Streaming sites like Netflix and Prime Video protect their audio. This levels the whole tab instead. May add a tiny delay to the sound."
   },
   "compatActiveHint": {
-    "message": "On: this tab's audio is being levelled."
+    "message": "On: this tab's audio is being levelled. It turns on again whenever you open Volume Guard on this site."
   },
   "compatOn": {
     "message": "Turn on"

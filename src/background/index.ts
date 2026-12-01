@@ -1,6 +1,7 @@
 import { LIMITER_PARAMS, toGainControllerConfig } from '../dsp/presets';
 import { logger } from '../shared/logger';
 import {
+  hostnameOfPattern,
   parseBackgroundRequest,
   parseResponse,
   toOffscreenMessage,
@@ -17,10 +18,12 @@ import {
   onSettingsChanged,
   updateSettings,
 } from '../shared/settings-service';
+import { withoutSite } from '../shared/settings';
 
 const CONTENT_FILE = 'content.js';
 const OFFSCREEN_FILE = 'offscreen.html';
 const TOGGLE_COMMAND = 'toggle-enabled';
+const COMPAT_COMMAND = 'toggle-compat';
 const BADGE_COLOR = '#484555';
 const OFFSCREEN_SEND_ATTEMPTS = 5;
 const OFFSCREEN_RETRY_MS = 100;
@@ -134,13 +137,37 @@ async function sendToOffscreen(command: OffscreenCommand): Promise<BackgroundRes
   }
 }
 
+/**
+ * Remembers (or forgets) the tab's site as a compatibility-mode site, so the popup restarts
+ * capture there and the content script stands down. The URL is readable because the user has
+ * just invoked the extension on this tab (activeTab).
+ */
+async function rememberCaptureSite(tabId: number, on: boolean): Promise<void> {
+  const tab = await chrome.tabs.get(tabId);
+  const pattern = tab.url ? toSitePattern(tab.url) : null;
+  if (!pattern) return;
+  const host = hostnameOfPattern(pattern);
+  const { captureSites } = await loadSettings();
+  if ((captureSites[host] === true) === on) return;
+  await updateSettings({
+    captureSites: on ? { ...captureSites, [host]: true } : withoutSite(captureSites, host),
+  });
+}
+
 async function startCapture(tabId: number): Promise<BackgroundResponse> {
   if (!captureApisAvailable()) return { ok: false, reason: 'no-permission' };
   try {
+    // Needs Chrome 116+, and the user must have invoked the extension on this tab.
     const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
     await ensureOffscreenDocument();
     const config = await buildCaptureConfig();
-    return await sendToOffscreen({ type: 'capture-start', tabId, streamId, config });
+    const response = await sendToOffscreen({ type: 'capture-start', tabId, streamId, config });
+    if (response.ok) {
+      await rememberCaptureSite(tabId, true).catch((error: unknown) => {
+        logger.warn('remember capture site failed', error);
+      });
+    }
+    return response;
   } catch (error) {
     logger.warn('capture start failed', error);
     return { ok: false, reason: 'capture-failed' };
@@ -148,8 +175,22 @@ async function startCapture(tabId: number): Promise<BackgroundResponse> {
 }
 
 async function stopCapture(tabId: number): Promise<BackgroundResponse> {
+  await rememberCaptureSite(tabId, false).catch((error: unknown) => {
+    logger.warn('forget capture site failed', error);
+  });
   if (!captureApisAvailable() || !(await hasOffscreenDocument())) return { ok: true };
   return sendToOffscreen({ type: 'capture-stop', tabId });
+}
+
+/** Keyboard shortcut: toggles compatibility mode on the active tab without opening the popup. */
+async function toggleCaptureOnActiveTab(): Promise<void> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab?.id === undefined) return;
+  const state = await captureState(tab.id);
+  const result =
+    state.ok && state.active === true ? await stopCapture(tab.id) : await startCapture(tab.id);
+  // Without the optional permission (granted once from the popup) the shortcut cannot start it.
+  if (!result.ok) logger.warn('compat shortcut failed', result.reason);
 }
 
 async function captureState(tabId: number): Promise<BackgroundResponse> {
@@ -196,6 +237,12 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
 });
 
 chrome.commands.onCommand.addListener((command) => {
+  if (command === COMPAT_COMMAND) {
+    void toggleCaptureOnActiveTab().catch((error: unknown) => {
+      logger.warn('compat toggle failed', error);
+    });
+    return;
+  }
   if (command !== TOGGLE_COMMAND) return;
   void loadSettings()
     .then((settings) => updateSettings({ enabled: !settings.enabled }))

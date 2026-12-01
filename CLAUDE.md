@@ -43,7 +43,7 @@ Pipeline: `content script → AudioEngine (Web Audio) → GainController (pure D
 - The popup's `saveTarget` debounce must be cancelled by anything that writes `targetPercent` (presets) and flushed on `pagehide`.
 - Permissions are deliberately minimal: `storage`, `activeTab`, `scripting`, optional `http(s)://*/*` host access requested per site from a user gesture. No network, no remote code; adding a permission needs justification in the PR.
 - Settings/stored data and every message are validated at the boundary; a malformed value must fall back to defaults, never throw. Offscreen commands carry `target: 'offscreen'` and are parsed by `parseOffscreenCommand`; engine configs are clamped on receipt.
-- Don't use compatibility mode on a page the content script is already levelling (it would be processed twice); the popup only offers it when the page is blocked.
+- Don't use compatibility mode on a page the content script is already levelling (it would be processed twice). The popup offers it on blocked pages and on known streaming hosts (`shared/streaming-sites.ts`); starting it stores the host in `settings.captureSites`, which makes `isActiveOnHost` false so the content script bypasses on that host. Tab capture always needs an extension invocation on the tab (popup open or the `toggle-compat` shortcut); it cannot auto-start on page load.
 - Offscreen: never call the "close if idle" path when *replacing* a session (`endSession` vs `stopSession`), or the page closes itself before the new capture starts.
 
 ## Conventions

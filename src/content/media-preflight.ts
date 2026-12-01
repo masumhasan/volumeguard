@@ -16,7 +16,8 @@ export type Preflight =
 
 export function factsOf(element: HTMLMediaElement): MediaFacts {
   return {
-    hasMediaKeys: element.mediaKeys !== null,
+    // EME exists only in secure contexts: on plain-HTTP pages `mediaKeys` is undefined, not null.
+    hasMediaKeys: element.mediaKeys != null,
     currentSrc: element.currentSrc,
     crossOrigin: element.crossOrigin,
   };

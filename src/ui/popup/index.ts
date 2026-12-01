@@ -12,6 +12,7 @@ import {
 } from '../../shared/messages';
 import { logger } from '../../shared/logger';
 import { withoutSite, type Settings } from '../../shared/settings';
+import { isStreamingHost } from '../../shared/streaming-sites';
 import {
   getPausedUntil,
   loadSettings,
@@ -65,6 +66,12 @@ function pageIsBlocked(): boolean {
   );
 }
 
+/** While compatibility mode runs, its status is the one that matters for this tab. */
+function currentFrame(): FrameStatus | null {
+  const capture = state.captureActive ? state.frames.get(CAPTURE_FRAME_ID) : undefined;
+  return capture ?? pickFrame(state.frames.values());
+}
+
 // ---------- rendering ----------
 
 function renderStatus(): void {
@@ -74,7 +81,7 @@ function renderStatus(): void {
     enabled: state.settings.enabled,
     paused: isPaused(),
     siteEnabled: state.host === null || state.settings.sites[state.host] !== false,
-    frame: pickFrame(state.frames.values()),
+    frame: currentFrame(),
   });
   const status = byId('status');
   status.dataset['kind'] = view.kind;
@@ -92,7 +99,7 @@ function renderStatus(): void {
 }
 
 function renderMeters(): void {
-  const frame = pickFrame(state.frames.values());
+  const frame = currentFrame();
   const running = frame?.mediaState === 'running' && state.settings.enabled && !isPaused();
   const source = running ? frame.sourceLufs : null;
   const output = source !== null && frame ? source + frame.gainDb : null;
@@ -136,9 +143,18 @@ function renderSite(): void {
   inputById('site-toggle').checked = state.persistent;
 }
 
-/** The compatibility card only appears when it can help (blocked page) or is already on. */
+/**
+ * The compatibility card appears when it can help: a blocked page, a known streaming service
+ * (protected before any video plays), a site where the user chose it, or when it is already on.
+ */
 function renderCompat(): void {
-  const visible = state.pattern !== null && (state.captureActive || pageIsBlocked());
+  const host = state.host;
+  const visible =
+    host !== null &&
+    (state.captureActive ||
+      pageIsBlocked() ||
+      isStreamingHost(host) ||
+      state.settings.captureSites[host] === true);
   byId('compat-card').hidden = !visible;
   if (!visible) return;
   byId('compat-hint').textContent = t(state.captureActive ? 'compatActiveHint' : 'compatHint');
@@ -358,6 +374,20 @@ async function inspectActiveTab(): Promise<void> {
   if (capture.ok && capture.active === true) {
     state.captureActive = true;
     connectCapture(state.tabId);
+  } else if (
+    state.host !== null &&
+    state.settings.captureSites[state.host] === true &&
+    (await chrome.permissions.contains({ permissions: CAPTURE_PERMISSIONS }))
+  ) {
+    // The user chose compatibility mode for this site: opening the popup is the gesture that
+    // lets us capture the tab, so restart it without another click.
+    const started = await sendToBackground({ type: 'capture-start', tabId: state.tabId });
+    if (started.ok) {
+      state.captureActive = true;
+      connectCapture(state.tabId);
+    } else {
+      showCompatError('compatError');
+    }
   }
 }
 

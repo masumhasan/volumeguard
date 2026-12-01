@@ -52,5 +52,9 @@ describe('isActiveOnHost', () => {
     ).toBe(false);
     expect(isActiveOnHost(DEFAULT_SETTINGS, 'b.com', now + 1, now)).toBe(false);
     expect(isActiveOnHost(DEFAULT_SETTINGS, 'b.com', now, now)).toBe(true);
+    // Compatibility-mode sites are levelled by the tab capture, never twice.
+    expect(
+      isActiveOnHost({ ...DEFAULT_SETTINGS, captureSites: { 'a.com': true } }, 'a.com', 0, now),
+    ).toBe(false);
   });
 });
