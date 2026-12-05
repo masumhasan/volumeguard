@@ -29,7 +29,18 @@ For those pages the popup offers **Compatibility mode**. It captures the whole t
 
 > Compatibility mode is **experimental**. Its levelling is covered by automated tests, but Chrome's real tab-capture handoff and behaviour on real DRM sites (Netflix, Prime Video, Disney+, Hotstar) must be checked by hand. Follow [docs/qa.md](docs/qa.md).
 
-## Install (development)
+## Install
+
+No build needed. Chrome or Edge 114 or newer:
+
+1. [Download volumeguard.zip](https://volumeguard.github.io/releases/volumeguard.zip).
+2. Unzip it. You get a folder called `volumeguard`; keep it somewhere permanent, the browser loads the extension from it.
+3. Open the browser's extensions page: `chrome://extensions` (Edge: `edge://extensions`).
+4. Turn on **Developer mode**.
+5. Click **Load unpacked**.
+6. Select the unzipped `volumeguard` folder (the one that contains `manifest.json`).
+
+## Install from source (development)
 
 Requires Node.js 22 or newer.
 
@@ -38,9 +49,9 @@ npm install
 npm run build        # outputs dist/
 ```
 
-Chrome or Edge: open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `dist/`.
+Then follow steps 3 to 6 above, selecting `dist/` instead of the unzipped folder.
 
-Open a page with a video, click the Volume Guard icon and press play. The popup shows the live source loudness, the correction being applied and whether the page is supported. Turn on **Always on for this site** to keep it running on every visit; that asks for permission for that site only.
+After installing, open a page with a video, click the Volume Guard icon and press play. The popup shows the live source loudness, the correction being applied and whether the page is supported. Turn on **Always on for this site** to keep it running on every visit; that asks for permission for that site only.
 
 ## Develop
 
