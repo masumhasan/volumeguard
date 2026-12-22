@@ -33,6 +33,10 @@ describe('parseBackgroundRequest', () => {
       type: 'register-site',
       pattern: 'https://a.com/*',
     });
+    expect(parseBackgroundRequest({ type: 'register-site', pattern: 'https://*/*' })).toEqual({
+      type: 'register-site',
+      pattern: 'https://*/*',
+    });
   });
 
   it('rejects wildcards, bad ids, unknown types and extra shapes', () => {
@@ -44,6 +48,7 @@ describe('parseBackgroundRequest', () => {
       { type: 'inject-tab', tabId: 1.5 },
       { type: 'inject-tab', tabId: '1' },
       { type: 'register-site', pattern: '*://*/*' },
+      { type: 'register-site', pattern: 'https://*.*/*' },
       { type: 'register-site', pattern: '<all_urls>' },
       { type: 'register-site', pattern: 'https://*.a.com/*' },
       { type: 'register-site', pattern: 'ftp://a.com/*' },

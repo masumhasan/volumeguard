@@ -80,18 +80,13 @@
     "message": "Open a video page to use Volume Guard."
   },
   "siteAlways": {
-    "message": "Always on for $HOST$",
-    "placeholders": {
-      "host": {
-        "content": "$1"
-      }
-    }
+    "message": "Always on, all sites"
   },
   "siteAlwaysOnHint": {
-    "message": "Runs automatically each time you visit."
+    "message": "Runs automatically everywhere, including embedded players (Dailymotion, JW Player, Abyss)."
   },
   "siteAlwaysOffHint": {
-    "message": "Active on this tab. Turn on to keep it on every visit."
+    "message": "Needs access to all sites so embedded players are found. Turn on to keep it on."
   },
   "statusStable": {
     "message": "On target"
@@ -260,7 +255,7 @@
     "message": "Compatibility mode"
   },
   "compatHint": {
-    "message": "Streaming sites like Netflix and Prime Video protect their audio. This levels the whole tab instead. May add a tiny delay to the sound."
+    "message": "If a site isn't levelled automatically (protected streams, embedded players), use this to level the whole tab instead. May add a tiny delay to the sound."
   },
   "compatActiveHint": {
     "message": "On: this tab's audio is being levelled. It turns on again whenever you open Volume Guard on this site."
