@@ -26,6 +26,17 @@ describe('capture requests to the service worker', () => {
     }
   });
 
+  it('carries an optional stream id for capture-start, and rejects a bad one', () => {
+    expect(parseBackgroundRequest({ type: 'capture-start', tabId: 7, streamId: 'abc' })).toEqual({
+      type: 'capture-start',
+      tabId: 7,
+      streamId: 'abc',
+    });
+    for (const streamId of ['', 5, null, 'x'.repeat(513)]) {
+      expect(parseBackgroundRequest({ type: 'capture-start', tabId: 7, streamId })).toBeNull();
+    }
+  });
+
   it('rejects bad tab ids', () => {
     for (const tabId of [-1, 1.5, '3', null, undefined, Number.NaN]) {
       expect(parseBackgroundRequest({ type: 'capture-start', tabId })).toBeNull();

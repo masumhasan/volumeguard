@@ -8,11 +8,11 @@ import {
   parseFrameStatus,
   STATUS_PORT,
   toSitePattern,
+  type BackgroundResponse,
   type FrameStatus,
 } from '../../shared/messages';
 import { logger } from '../../shared/logger';
-import { withoutSite, type Settings } from '../../shared/settings';
-import { isStreamingHost } from '../../shared/streaming-sites';
+import { type Settings } from '../../shared/settings';
 import {
   getPausedUntil,
   loadSettings,
@@ -58,13 +58,6 @@ const CAPTURE_FRAME_ID = 'capture';
 const CAPTURE_PERMISSIONS: chrome.runtime.ManifestPermission[] = ['tabCapture', 'offscreen'];
 
 const isPaused = (): boolean => state.pausedUntil > Date.now();
-
-/** True when a page frame (not the capture session) reported media we cannot process. */
-function pageIsBlocked(): boolean {
-  return [...state.frames.values()].some(
-    (frame) => frame.frame !== CAPTURE_FRAME_ID && frame.mediaState === 'blocked',
-  );
-}
 
 /** While compatibility mode runs, its status is the one that matters for this tab. */
 function currentFrame(): FrameStatus | null {
@@ -136,7 +129,7 @@ function renderSite(): void {
   byId('site-name').textContent = state.host ?? t('siteRestricted');
   byId('site-hint').textContent = state.host === null ? t('siteRestrictedHint') : '';
   if (state.host === null) return;
-  byId('site-toggle-label').textContent = t('siteAlways', state.host);
+  byId('site-toggle-label').textContent = t('siteAlways');
   byId('site-toggle-hint').textContent = t(
     state.persistent ? 'siteAlwaysOnHint' : 'siteAlwaysOffHint',
   );
@@ -144,27 +137,22 @@ function renderSite(): void {
 }
 
 /**
- * The compatibility card appears when it can help: a blocked page, a known streaming service
- * (protected before any video plays), a site where the user chose it, or when it is already on.
+ * Always offered on web pages: players in cross-origin iframes, DRM and CORS-less CDNs can't be
+ * detected or attached by the content script, and tab capture works for any page that makes sound.
  */
 function renderCompat(): void {
-  const host = state.host;
-  const visible =
-    host !== null &&
-    (state.captureActive ||
-      pageIsBlocked() ||
-      isStreamingHost(host) ||
-      state.settings.captureSites[host] === true);
+  const visible = state.host !== null;
   byId('compat-card').hidden = !visible;
   if (!visible) return;
   byId('compat-hint').textContent = t(state.captureActive ? 'compatActiveHint' : 'compatHint');
   byId('compat-button').textContent = t(state.captureActive ? 'compatOff' : 'compatOn');
 }
 
-function showCompatError(messageKey: string | null): void {
+function showCompatError(messageKey: string | null, detail?: string): void {
   const element = byId('compat-error');
   element.hidden = messageKey === null;
-  element.textContent = messageKey === null ? '' : t(messageKey);
+  element.textContent =
+    messageKey === null ? '' : detail ? `${t(messageKey)} (${detail})` : t(messageKey);
 }
 
 function renderPause(): void {
@@ -214,28 +202,47 @@ function applyPreset(name: PresetName): void {
   renderPresets();
 }
 
+/** Embedded players (iframes on other domains) are only reachable with access to every site. */
+const ALL_SITES = ['https://*/*', 'http://*/*'];
+
 async function toggleSite(checked: boolean): Promise<void> {
-  const { pattern, host } = state;
-  if (!pattern || !host) return;
+  if (state.host === null) return;
   if (checked) {
     // Must be the first await in the click handler: permission prompts need a user gesture.
-    const granted = await chrome.permissions.request({ origins: [pattern] });
-    const registered = granted && (await sendToBackground({ type: 'register-site', pattern })).ok;
-    state.persistent = registered;
-    if (registered) {
-      const sites = { ...state.settings.sites, [host]: true };
-      state.settings = { ...state.settings, sites };
-      await updateSettings({ sites });
+    const granted = await chrome.permissions.request({ origins: ALL_SITES });
+    const results = granted
+      ? await Promise.all(
+          ALL_SITES.map((pattern) => sendToBackground({ type: 'register-site', pattern })),
+        )
+      : [];
+    state.persistent = results.length > 0 && results.every((result) => result.ok);
+    if (state.persistent && state.tabId !== null) {
+      // Reach the iframes of the tab that is already open.
+      await sendToBackground({ type: 'inject-tab', tabId: state.tabId });
+      connectStatus(state.tabId);
     }
   } else {
-    await sendToBackground({ type: 'unregister-site', pattern });
+    await Promise.all(
+      ALL_SITES.map((pattern) => sendToBackground({ type: 'unregister-site', pattern })),
+    );
     state.persistent = false;
-    const sites = withoutSite(state.settings.sites, host);
-    state.settings = { ...state.settings, sites };
-    await updateSettings({ sites });
   }
   renderSite();
   renderStatus();
+}
+
+/**
+ * Asks Chrome for the tab's stream id here: the popup is the context the user invoked, and the
+ * service worker alone gets "Extension has not been invoked for the current page".
+ */
+async function startCaptureOnTab(tabId: number): Promise<BackgroundResponse> {
+  try {
+    const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
+    return await sendToBackground({ type: 'capture-start', tabId, streamId });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return { ok: false, reason: `capture-failed: ${detail}`.slice(0, 200) };
+  }
 }
 
 /** Turns compatibility mode (tab capture) on or off for the active tab. */
@@ -255,9 +262,9 @@ async function toggleCapture(): Promise<void> {
       showCompatError('compatDenied');
       return;
     }
-    const started = await sendToBackground({ type: 'capture-start', tabId });
+    const started = await startCaptureOnTab(tabId);
     if (!started.ok) {
-      showCompatError('compatError');
+      showCompatError('compatError', started.reason);
       return;
     }
     state.captureActive = true;
@@ -365,7 +372,7 @@ async function inspectActiveTab(): Promise<void> {
   state.host = state.pattern ? hostnameOfPattern(state.pattern) : null;
   if (state.tabId === null || state.pattern === null) return;
 
-  state.persistent = await chrome.permissions.contains({ origins: [state.pattern] });
+  state.persistent = await chrome.permissions.contains({ origins: ALL_SITES });
   const injected = await sendToBackground({ type: 'inject-tab', tabId: state.tabId });
   state.noAccess = !injected.ok;
   if (injected.ok) connectStatus(state.tabId);
@@ -381,12 +388,12 @@ async function inspectActiveTab(): Promise<void> {
   ) {
     // The user chose compatibility mode for this site: opening the popup is the gesture that
     // lets us capture the tab, so restart it without another click.
-    const started = await sendToBackground({ type: 'capture-start', tabId: state.tabId });
+    const started = await startCaptureOnTab(state.tabId);
     if (started.ok) {
       state.captureActive = true;
       connectCapture(state.tabId);
     } else {
-      showCompatError('compatError');
+      showCompatError('compatError', started.reason);
     }
   }
 }

@@ -57,7 +57,8 @@ async function startSession(
   } catch (error) {
     logger.warn('capture failed', error);
     closeIfIdle();
-    return { ok: false, reason: 'capture-failed' };
+    const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    return { ok: false, reason: `capture-failed: ${detail}`.slice(0, 200) };
   }
 }
 

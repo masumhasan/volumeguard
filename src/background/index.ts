@@ -154,11 +154,17 @@ async function rememberCaptureSite(tabId: number, on: boolean): Promise<void> {
   });
 }
 
-async function startCapture(tabId: number): Promise<BackgroundResponse> {
+/** Chrome's own error text (never page data), so the popup can show why capture failed. */
+function failureReason(error: unknown): string {
+  return `capture-failed: ${error instanceof Error ? error.message : String(error)}`.slice(0, 200);
+}
+
+async function startCapture(tabId: number, popupStreamId?: string): Promise<BackgroundResponse> {
   if (!captureApisAvailable()) return { ok: false, reason: 'no-permission' };
   try {
     // Needs Chrome 116+, and the user must have invoked the extension on this tab.
-    const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
+    const streamId =
+      popupStreamId ?? (await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }));
     await ensureOffscreenDocument();
     const config = await buildCaptureConfig();
     const response = await sendToOffscreen({ type: 'capture-start', tabId, streamId, config });
@@ -170,7 +176,7 @@ async function startCapture(tabId: number): Promise<BackgroundResponse> {
     return response;
   } catch (error) {
     logger.warn('capture start failed', error);
-    return { ok: false, reason: 'capture-failed' };
+    return { ok: false, reason: failureReason(error) };
   }
 }
 
@@ -217,7 +223,7 @@ function handle(request: BackgroundRequest): Promise<BackgroundResponse> {
     case 'unregister-site':
       return unregisterSite(request.pattern);
     case 'capture-start':
-      return startCapture(request.tabId);
+      return startCapture(request.tabId, request.streamId);
     case 'capture-stop':
       return stopCapture(request.tabId);
     case 'capture-state':

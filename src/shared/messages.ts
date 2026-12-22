@@ -37,7 +37,8 @@ export type BackgroundRequest =
   | { readonly type: 'inject-tab'; readonly tabId: number }
   | { readonly type: 'register-site'; readonly pattern: string }
   | { readonly type: 'unregister-site'; readonly pattern: string }
-  | { readonly type: 'capture-start'; readonly tabId: number }
+  /** `streamId` comes from the popup, the context the user invoked (activeTab) on this tab. */
+  | { readonly type: 'capture-start'; readonly tabId: number; readonly streamId?: string }
   | { readonly type: 'capture-stop'; readonly tabId: number }
   | { readonly type: 'capture-state'; readonly tabId: number };
 
@@ -75,7 +76,8 @@ const MEDIA_STATES: readonly MediaState[] = [
 ];
 const BLOCK_REASONS: readonly BlockReason[] = ['drm', 'cors', 'unsupported', 'in-use'];
 const GAIN_STATUSES: readonly GainStatus[] = ['stable', 'lowering', 'raising', 'silent'];
-const SITE_PATTERN = /^https?:\/\/[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?\/\*$/;
+/** One host, or exactly `*` (all sites: the only way to reach players embedded from other domains). */
+const SITE_PATTERN = /^https?:\/\/(\*|[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)\/\*$/;
 const MAX_STREAM_ID_LENGTH = 512;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -116,12 +118,15 @@ export function hostnameOfPattern(pattern: string): string {
 export function parseBackgroundRequest(raw: unknown): BackgroundRequest | null {
   if (!isRecord(raw)) return null;
   const type = raw['type'];
-  if (
-    type === 'inject-tab' ||
-    type === 'capture-start' ||
-    type === 'capture-stop' ||
-    type === 'capture-state'
-  ) {
+  if (type === 'capture-start') {
+    const { tabId, streamId } = raw;
+    if (!isTabId(tabId)) return null;
+    if (streamId === undefined) return { type, tabId };
+    return typeof streamId === 'string' && streamId.length > 0 && streamId.length <= 512
+      ? { type, tabId, streamId }
+      : null;
+  }
+  if (type === 'inject-tab' || type === 'capture-stop' || type === 'capture-state') {
     const tabId = raw['tabId'];
     return isTabId(tabId) ? { type, tabId } : null;
   }
